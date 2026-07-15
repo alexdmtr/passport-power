@@ -48,6 +48,17 @@ export const passportList: PassportListItem[] = [...rowsByPassport.keys()]
   .sort((a, b) => a.localeCompare(b))
   .map((name) => ({ name, code: codeByName.get(name) }));
 
+/** Lowercased ISO2 code → passport, for resolving the `/[code]` route segment. */
+const passportByCode = new Map<string, PassportListItem>();
+for (const item of passportList) {
+  if (item.code) passportByCode.set(item.code.toLowerCase(), item);
+}
+
+/** Resolve a URL route segment (ISO2 code, any case) to a passport, or null. */
+export function getPassportByCode(code: string): PassportListItem | null {
+  return passportByCode.get(code.toLowerCase()) ?? null;
+}
+
 /** Build the full detail for one passport (called on demand). */
 export function getPassportDetail(name: string): PassportDetail | null {
   const passportRows = rowsByPassport.get(name);

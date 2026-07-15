@@ -42,16 +42,24 @@ shipped to the client** — doing so previously produced a 4.1 MB page payload.
 The current design keeps it server-side:
 
 - `src/lib/passport-data.ts` — `import "server-only"`. Parses the CSV once,
-  exposes `passportList` (lightweight, ~6 KB) and `getPassportDetail(name)`.
+  exposes `passportList` (lightweight, ~6 KB), `getPassportDetail(name)`, and
+  `getPassportByCode(code)` (resolves a route segment → passport).
   **Never import this from a client component.**
-- `src/app/page.tsx` — server component. Passes only `passportList` to the UI.
-- `src/app/actions.ts` — server action `loadPassportDetail(name)`. The client
-  fetches a single passport's destinations **on demand** when one is selected.
+- `src/app/[[...slug]]/page.tsx` — server component and the app's single route.
+  The **selection lives in the URL**: `/` is the landing hero and `/[code]`
+  (lowercased ISO2, e.g. `/de`) is a selected passport. An optional catch-all
+  keeps both on one route, so the client explorer stays mounted across
+  navigations (the hero→result animation is preserved). It resolves the segment,
+  loads that passport's detail server-side, and passes it in as `initialDetail`.
+  `generateStaticParams` prerenders `/` + all ~199 passport pages;
+  `generateMetadata` gives each a per-passport title/description.
 - `src/lib/passport.ts` — pure, shared logic (types, `classify`,
   `CATEGORY_META`, scoring). No Node APIs; safe on both server and client.
 
 When changing data handling, keep the rule: **send the passport list up front,
-load one passport's detail on demand.** Don't pass the full dataset as a prop.
+load one passport's detail server-side via the route.** Don't pass the full
+dataset as a prop. Selecting a passport is a `router.push('/[code]')`; the route
+owns the detail (there is no client-side data-fetching action).
 
 ### Components
 

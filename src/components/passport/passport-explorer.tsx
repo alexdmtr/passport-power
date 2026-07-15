@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { List, Map } from "lucide-react";
-import { loadPassportDetail } from "@/app/actions";
 import { cn } from "@/lib/utils";
 import {
   MOBILITY_CATS,
@@ -47,16 +47,37 @@ const WorldMap = dynamic(
 
 type ViewMode = "map" | "list";
 
+/** Route for a passport (lowercased ISO2 code); the landing hero is `/`. */
+function hrefFor(passport: PassportListItem): string {
+  return passport.code ? `/${passport.code.toLowerCase()}` : "/";
+}
+
 export function PassportExplorer({
   passports,
+  initialSelected,
+  initialDetail,
 }: {
   passports: PassportListItem[];
+  initialSelected?: PassportListItem;
+  initialDetail?: PassportDetail | null;
 }) {
-  const [selected, setSelected] = useState<PassportListItem | undefined>();
-  const [detail, setDetail] = useState<PassportDetail | null>(null);
-  // Only shown for genuinely slow loads — fast loads (the common case) swap
-  // straight to content so the skeleton never flickers.
-  const [showSkeleton, setShowSkeleton] = useState(false);
+  const router = useRouter();
+  // Navigation is a transition so React keeps the current passport on screen
+  // while the next one's detail loads (server-owned by the route).
+  const [isPending, startTransition] = useTransition();
+
+  // The route owns the selection + detail. `pending` is the optimistic target
+  // during a transition, so the hero can collapse and the skeleton can show
+  // before the new route resolves.
+  const [pending, setPending] = useState<PassportListItem | undefined>();
+  const selected = initialSelected ?? pending;
+  const detail = initialDetail ?? null;
+  // Clear the optimistic target once the route catches up to it (also handles
+  // browser back/forward, where the URL changes without going through select).
+  useEffect(() => {
+    setPending(undefined);
+  }, [initialSelected?.code]);
+
   // Which visa categories are visible. Multi-select; defaults to the mobility
   // categories (entry without a prior visa). Shared by the map and the list.
   const [filter, setFilter] = useState<Set<Cat>>(() => new Set(MOBILITY_CATS));
@@ -88,37 +109,22 @@ export function PassportExplorer({
     });
   const selectAll = () => setFilter(new Set(STAT_ORDER));
   const setCats = (cats: Cat[]) => setFilter(new Set(cats));
-  // Guards against an earlier (slower) request overwriting a newer selection.
-  const requestId = useRef(0);
-  // Read in handleSelect without making it a dependency / going stale.
-  const detailRef = useRef(detail);
-  detailRef.current = detail;
 
-  async function handleSelect(passport: PassportListItem) {
-    setSelected(passport);
+  function handleSelect(passport: PassportListItem) {
     setPicking(false);
     setShowBar(false);
     setFilter(new Set(MOBILITY_CATS));
-    const id = ++requestId.current;
-
-    // Show the skeleton only if we have nothing on screen yet AND the load
-    // is slow. Otherwise the previous passport stays visible until the new
-    // data arrives, then swaps in place — no blank, no flash.
-    let skeletonTimer: ReturnType<typeof setTimeout> | undefined;
-    if (!detailRef.current) {
-      skeletonTimer = setTimeout(() => {
-        if (id === requestId.current) setShowSkeleton(true);
-      }, 200);
-    }
-
-    const result = await loadPassportDetail(passport.name);
-    clearTimeout(skeletonTimer);
-    if (id !== requestId.current) return; // a newer selection won
-    setDetail(result);
-    setShowSkeleton(false);
+    // Optimistically collapse the hero / show the skeleton, then let the route
+    // load this passport's detail server-side.
+    setPending(passport);
+    startTransition(() => router.push(hrefFor(passport)));
   }
 
   const showHero = !selected;
+  // First selection (hero → passport): nothing on screen yet, so show the
+  // skeleton while the route resolves. When switching between passports the
+  // previous one stays visible (detail is still set), so no skeleton.
+  const showSkeleton = isPending && !detail && !!selected;
 
   return (
     <div>
